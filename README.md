@@ -17,10 +17,18 @@ codex plugin add codex-context-viewer@codex-context-viewer
 
 | 位置 | 用法 |
 | --- | --- |
-| Codex 左侧栏 | 点击 **用量统计**，默认打开历史用量总览。 |
+| Codex 左侧栏 | 在 **探索（Explore）→ 用量统计** 打开历史用量总览。可以通过条目的菜单选择 **固定到侧边栏**，以后从左栏直接进入。 |
 | 聊天右侧面板 | 在聊天右侧的新增标签菜单里选 **更多工具 → 插件与 MCP → 会话用量**，查看当前聊天。 |
 
-如果菜单未出现，先检查「插件」中的 **Codex 用量统计** 是否已启用，并运行 `codex mcp get codex-context-viewer` 检查本地服务注册。右侧面板通过 Codex 提供的聊天 ID 匹配会话。未完成首个模型请求时，可以等日志写入后刷新，或从会话下拉框选择其他有记录的会话。
+如果左栏还找不到入口，可用 Codex 插件深链直接打开看板。在 macOS 终端运行：
+
+```sh
+open 'codex://plugins/codex-context-viewer@codex-context-viewer/app/open_overview'
+```
+
+如果深链也无法打开，先检查「插件」中的 **Codex 用量统计** 是否已启用，并运行 `codex mcp get codex-context-viewer` 检查本地服务注册。
+
+右侧面板通过 Codex 提供的聊天 ID 匹配会话。未完成首个模型请求时，可以等日志写入后刷新，或从会话下拉框选择其他有记录的会话。
 
 ## 统计口径
 
