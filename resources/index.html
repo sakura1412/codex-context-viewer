@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self';">
+  <title>Codex 用量</title>
+  <link rel="stylesheet" href="dashboard.css">
+  <script src="dashboard.js" defer></script>
+</head>
+<body>
+  <header>
+    <div class="heading"><span class="mark" aria-hidden="true">◔</span><h1>Codex 用量</h1></div>
+    <div class="actions">
+      <button id="refresh" type="button" title="刷新统计" aria-label="刷新统计">↻</button>
+      <button id="close" type="button" title="关闭面板" aria-label="关闭面板">×</button>
+    </div>
+  </header>
+  <nav class="tabs" aria-label="统计视图">
+    <button type="button" data-tab="context" aria-pressed="true">当前会话</button>
+    <button type="button" data-tab="quota" aria-pressed="false">模型额度</button>
+    <button type="button" data-tab="history" aria-pressed="false">历史用量</button>
+    <button type="button" data-tab="cost" aria-pressed="false">费用参考</button>
+  </nav>
+  <main id="content" aria-live="polite"><p class="empty">正在读取本地会话记录…</p></main>
+  <footer>
+    <div id="status">本地日志</div>
+    <label>外观 <select id="appearance"><option value="system">系统</option><option value="dark">深色</option><option value="light">浅色</option></select></label>
+  </footer>
+</body>
+</html>
