@@ -1,14 +1,14 @@
-"""Read Codex rollout metadata and emit one dashboard snapshot per request."""
+"""Collect dashboard statistics from local Codex rollout metadata."""
 from collections import defaultdict
 from datetime import date, datetime
 import json
 import os
 from pathlib import Path
 import re
-import selectors
+import queue
 import sqlite3
 import subprocess
-import sys
+import threading
 import time
 
 UUID = re.compile(r"([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})\.jsonl$")
@@ -267,7 +267,7 @@ class Collector:
             except OSError:
                 continue
 
-    def snapshot(self):
+    def snapshot(self, thread_id=None):
         self.refresh()
         days = defaultdict(lambda: defaultdict(lambda: {"values": [], "sessions": set()}))
         models = defaultdict(lambda: defaultdict(lambda: {
@@ -315,9 +315,10 @@ class Collector:
                     "timing": rollout.timing(records), "detail": dict(rollout.detail),
                     "active": bool(rollout.turns.get(rollout.current_turn, {}).get("active")),
                 })
+        sessions.sort(key=lambda row: (row["id"] != thread_id, -row["at"]))
         return {
             "at": datetime.now().timestamp(), "today": today,
-            "sessions": sorted(sessions, key=lambda row: -row["at"])[:100],
+            "sessions": sessions[:100],
             "days": {day: {key: {"usage": totals(row["values"]), "sessions": len(row["sessions"])}
                            for key, row in sources.items()} for day, sources in days.items()},
             "models": {model: {key: {**{k: v for k, v in row.items() if k != "values"},
@@ -330,23 +331,6 @@ class Collector:
                 for session, row in meta.items()
             ),
         }
-
-
-def main():
-    if len(sys.argv) == 3 and sys.argv[1] == "--quota":
-        print(json.dumps(read_live_quota(sys.argv[2]), ensure_ascii=False))
-        return
-    home = Path(os.environ.get("CODEX_HOME") or Path.home() / ".codex").expanduser()
-    collector = Collector(home.resolve())
-    if sys.argv[1:] == ["--once"]:
-        print(json.dumps(collector.snapshot(), ensure_ascii=False))
-        return
-    for _ in sys.stdin:
-        try:
-            result = collector.snapshot()
-        except (OSError, ValueError) as error:
-            result = {"error": type(error).__name__}
-        print(json.dumps(result, ensure_ascii=False, separators=(",", ":")), flush=True)
 
 
 def read_live_quota(binary):
@@ -363,62 +347,70 @@ def read_live_quota(binary):
 def query_quota(binary, args, timeout):
     try:
         process = subprocess.Popen([binary, "app-server", *args], stdin=subprocess.PIPE,
-                                   stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+                                   stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                                   encoding="utf-8", errors="replace")
     except OSError:
         return []
 
     def send(value):
-        process.stdin.write(json.dumps(value).encode() + b"\n")
+        process.stdin.write(json.dumps(value) + "\n")
         process.stdin.flush()
 
+    lines = queue.Queue()
+
+    def read_lines():
+        try:
+            for line in process.stdout:
+                lines.put(line)
+        finally:
+            lines.put(None)
+
+    reader = threading.Thread(target=read_lines, daemon=True)
+    reader.start()
     try:
         send({"method": "initialize", "id": 1, "params": {
-            "clientInfo": {"name": "codex_context_viewer", "title": "Codex Context Viewer", "version": "1.0.0"},
+            "clientInfo": {"name": "codex_context_viewer", "title": "Codex Context Viewer", "version": "2.0.0"},
         }})
-        with selectors.DefaultSelector() as selector:
-            selector.register(process.stdout, selectors.EVENT_READ)
-            end = time.monotonic() + timeout
-            buffer = b""
-            while time.monotonic() < end and selector.select(max(0, end - time.monotonic())):
-                chunk = os.read(process.stdout.fileno(), 65536)
-                if not chunk:
-                    break
-                buffer += chunk
-                while b"\n" in buffer:
-                    line, buffer = buffer.split(b"\n", 1)
-                    try:
-                        reply = json.loads(line)
-                    except ValueError:
-                        continue
-                    if reply.get("id") == 1:
-                        if "result" not in reply:
-                            return []
-                        send({"method": "initialized"})
-                        send({"method": "account/rateLimits/read", "id": 2})
-                    elif reply.get("id") == 2:
-                        result = reply.get("result", {})
-                        pools = result.get("rateLimitsByLimitId") or {}
-                        if not pools and result.get("rateLimits"):
-                            pools["codex"] = result["rateLimits"]
-                        now = time.time()
-                        rates = [{"id": rate.get("limitId") or name, "name": rate.get("limitName"),
-                                  "plan": rate.get("planType"), "at": now,
-                                  "windows": [band for key in ("primary", "secondary")
-                                              if isinstance(band := rate.get(key), dict)]}
-                                 for name, rate in pools.items() if isinstance(rate, dict)]
-                        return [rate for rate in rates if rate["windows"]]
-    except OSError:
+        deadline = time.monotonic() + timeout
+        while (remaining := deadline - time.monotonic()) > 0:
+            line = lines.get(timeout=remaining)
+            if line is None:
+                break
+            try:
+                reply = json.loads(line)
+            except ValueError:
+                continue
+            if reply.get("id") == 1:
+                if "result" not in reply:
+                    return []
+                send({"method": "initialized"})
+                send({"method": "account/rateLimits/read", "id": 2})
+            elif reply.get("id") == 2:
+                return quota_windows(reply.get("result", {}))
+    except (OSError, queue.Empty):
         pass
     finally:
         if process.poll() is None:
             process.terminate()
         try:
-            process.communicate(timeout=1)
+            process.wait(timeout=1)
         except subprocess.TimeoutExpired:
             process.kill()
-            process.communicate()
+            process.wait()
+        reader.join(timeout=1)
+        process.stdin.close()
+        process.stdout.close()
     return []
 
 
-if __name__ == "__main__":
-    main()
+def quota_windows(result):
+    pools = result.get("rateLimitsByLimitId") or {}
+    if not pools and result.get("rateLimits"):
+        pools["codex"] = result["rateLimits"]
+    now = time.time()
+    rates = [{"id": rate.get("limitId") or name, "name": rate.get("limitName"),
+              "plan": rate.get("planType"), "at": now,
+              "windows": [band for key in ("primary", "secondary")
+                          if isinstance(band := rate.get(key), dict)]}
+             for name, rate in pools.items() if isinstance(rate, dict)]
+    return [rate for rate in rates if rate["windows"]]

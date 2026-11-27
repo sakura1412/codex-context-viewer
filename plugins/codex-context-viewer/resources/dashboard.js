@@ -10,12 +10,12 @@ const labels = { desktop: "桌面端", cli: "CLI", other: "其他来源", all: "
 const tabs = ["context", "quota", "history", "cost"];
 const zero = [0, 0, 0, 0, 0, 0];
 const state = { tab: "context", source: "all", period: "daily", page: 0,
-  selectedDay: null, pinned: "", identified: "", data: null, audit: false, palette: "purple",
-  subscription: "" };
+  selectedDay: null, pinned: "", thread: "", data: null, audit: false, palette: "purple",
+  subscription: "", hostTheme: null, quotaPending: false };
 let lastMarkup;
 
 function send(method, value = null) {
-  window.webkit?.messageHandlers?.meter?.postMessage({ method, value });
+  window.meterCommand?.(method, value);
 }
 function safe(value) {
   return String(value ?? "").replace(/[&<>"']/g, ch => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[ch]);
@@ -56,19 +56,24 @@ function rows(entries) {
 }
 function selectedSession() {
   const sessions = state.data?.sessions ?? [];
-  return sessions.find(session => session.id === state.pinned)
-    || sessions.find(session => session.id === state.identified) || sessions.find(session => session.source === "desktop") || sessions[0];
+  const manual = sessions.find(session => session.id === state.pinned);
+  if (manual) return manual;
+  if (state.thread) return sessions.find(session => session.id === state.thread);
+  return sessions.find(session => session.source === "desktop") || sessions[0];
 }
 function contextView() {
   const session = selectedSession();
-  if (!session) return empty("本机暂无可统计的会话。");
+  const mode = state.pinned === session?.id ? "手动选择" : state.thread ? "当前聊天" : "最近有记录的会话";
+  const options = state.data.sessions.map(item => `<option value="${safe(item.id)}" ${state.pinned === item.id ? "selected" : ""}>${safe(item.title)} · ${labels[item.source]}</option>`).join("");
+  const automatic = state.thread ? "自动 · 当前聊天" : "自动 · 最近有记录的会话";
+  const choice = `<div class="row"><select id="session" class="session-select" aria-label="选择会话"><option value="">${automatic}</option>${options}</select><small>${mode}</small></div>`;
+  if (!session) {
+    const message = state.thread ? "当前聊天暂无本地用量记录。完成一次请求后可刷新。" : "本机暂无可统计的会话。";
+    return `<div class="stack">${choice}${empty(message)}</div>`;
+  }
   const context = session.context;
   const timing = session.timing;
   const used = context ? 100 * context.used / context.max : 0;
-  const mode = state.pinned === session.id ? "手动选择"
-    : state.identified === session.id ? "已跟随窗口" : "最近有记录的会话";
-  const options = state.data.sessions.map(item => `<option value="${safe(item.id)}" ${state.pinned === item.id ? "selected" : ""}>${safe(item.title)} · ${labels[item.source]}</option>`).join("");
-  const choice = `<div class="row"><select id="session" class="session-select" aria-label="选择会话"><option value="">自动 · ${safe(session.title)}</option>${options}</select><small>${mode}</small></div>`;
   const contextCard = card("上下文窗口", context?.model || session.model || "", context
     ? track(used, used >= 95 ? "red" : used >= 80 ? "amber" : "") + tiles([
       ["当前已用", compact(context.used), percent(used)], ["上下文上限", compact(context.max)],
@@ -104,9 +109,10 @@ function quotaView() {
     }).join("");
     return card(rate.name || (rate.id === "codex" ? "Codex 共享额度" : rate.id), dateTime(rate.at), bands);
   });
+  const message = state.quotaPending ? "正在查询账号额度…" : state.data.quotaStatus || "会话日志会随新请求更新额度。";
   return `<div class="stack">${rates.length ? parsed.join("") : empty("本机暂无可用的额度快照。")}
-    <section class="card"><div class="row"><p class="muted" id="quota-message">${safe(state.data.quotaStatus || "会话日志会随新请求更新额度。")}</p>
-    <button type="button" id="quota-refresh">查询账号额度</button></div></section></div>`;
+    <section class="card"><div class="row"><p class="muted">${safe(message)}</p>
+    <button type="button" id="quota-refresh" ${state.quotaPending ? "disabled" : ""}>查询账号额度</button></div></section></div>`;
 }
 function sourceOptions() {
   return `<label class="filters"><span class="muted">来源</span><select id="source">${Object.entries(labels).map(([key, label]) =>
@@ -214,7 +220,7 @@ function render() {
   if (!snapshot) return;
   if (snapshot.error) {
     lastMarkup = undefined;
-    content.textContent = "读取本地用量失败。可点击右上角重试。";
+    content.textContent = typeof snapshot.error === "string" ? snapshot.error : "读取本地用量失败。可点击右上角重试。";
     return;
   }
   status.textContent = "本地日志 · " + snapshot.files + " 个记录文件 · " +
@@ -227,8 +233,11 @@ function render() {
     const focused = content.contains(document.activeElement) ? document.activeElement : null;
     const focusId = focused?.id;
     const day = focused?.dataset.day;
+    const input = focusId === "subscription" ? focused.value : null;
     content.innerHTML = markup;
     content.scrollTop = offset;
+    const replacement = document.getElementById("subscription");
+    if (input !== null && replacement) replacement.value = input;
     if (focusId) document.getElementById(focusId)?.focus({ preventScroll: true });
     if (day) content.querySelector('[data-day="' + day + '"]')?.focus({ preventScroll: true });
   }
@@ -241,16 +250,28 @@ function showTab(tab) {
 }
 function setAppearance(theme) {
   appearance.value = theme;
-  if (theme === "system") delete document.documentElement.dataset.theme;
-  else document.documentElement.dataset.theme = theme;
+  const active = theme === "system" ? state.hostTheme : theme;
+  if (active) document.documentElement.dataset.theme = active;
+  else delete document.documentElement.dataset.theme;
 }
-window.updateMeter = (data, pinned, identified) => {
+window.updateMeter = (data, thread) => {
   state.data = data;
-  state.pinned = pinned || "";
-  state.identified = identified || "";
+  if (typeof thread === "string") state.thread = thread;
   render();
 };
 window.showMeterTab = showTab;
+window.setMeterHostContext = context => {
+  if (["dark", "light"].includes(context.theme)) {
+    state.hostTheme = context.theme;
+    setAppearance(appearance.value);
+  }
+  if (context.displayMode) document.documentElement.dataset.display = context.displayMode;
+};
+window.setMeterQuotaPending = active => {
+  state.quotaPending = active;
+  render();
+};
+window.setMeterStatus = message => { status.textContent = message; };
 window.setMeterPreferences = (theme, palette, subscription) => {
   setAppearance(theme);
   if (["purple", "blue", "green", "orange"].includes(palette)) state.palette = palette;
@@ -262,11 +283,7 @@ document.addEventListener("click", event => {
   if (!button) return;
   if (button.dataset.tab) showTab(button.dataset.tab);
   if (button.id === "refresh") send("refresh");
-  if (button.id === "close") send("close");
-  if (button.id === "quota-refresh") {
-    document.getElementById("quota-message").textContent = "正在查询账号额度…";
-    send("quota");
-  }
+  if (button.id === "quota-refresh") send("quota");
   if (button.dataset.period) {
     state.period = button.dataset.period;
     state.selectedDay = null;
@@ -281,7 +298,7 @@ document.addEventListener("click", event => {
 });
 document.addEventListener("change", event => {
   const { id, value } = event.target;
-  if (id === "session") { state.pinned = value; send("session", value); }
+  if (id === "session") state.pinned = value;
   if (id === "source") { state.source = value; state.selectedDay = null; state.page = 0; }
   if (id === "appearance") { setAppearance(value); send("appearance", value); }
   if (id === "palette") { state.palette = value; send("palette", value); }
@@ -298,6 +315,3 @@ document.addEventListener("change", event => {
 content.addEventListener("toggle", event => {
   if (event.target.id === "audit") state.audit = event.target.open;
 }, true);
-document.addEventListener("keydown", event => {
-  if (event.key === "Escape") send("close");
-});

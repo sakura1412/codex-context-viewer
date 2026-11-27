@@ -5,8 +5,8 @@ import sys
 import tempfile
 import unittest
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "resources"))
-from collector import Collector, estimate
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "plugins" / "codex-context-viewer"))
+from resources.collector import Collector, estimate
 
 SESSION = "00000000-0000-7000-a000-000000000001"
 FORK = "00000000-0000-7000-a000-000000000002"

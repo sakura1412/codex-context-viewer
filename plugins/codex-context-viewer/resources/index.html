@@ -3,17 +3,15 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self';">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline';">
   <title>Codex 用量</title>
-  <link rel="stylesheet" href="dashboard.css">
-  <script src="dashboard.js" defer></script>
+  <!-- dashboard-style -->
 </head>
 <body>
   <header>
     <div class="heading"><span class="mark" aria-hidden="true">◔</span><h1>Codex 用量</h1></div>
     <div class="actions">
       <button id="refresh" type="button" title="刷新统计" aria-label="刷新统计">↻</button>
-      <button id="close" type="button" title="关闭面板" aria-label="关闭面板">×</button>
     </div>
   </header>
   <nav class="tabs" aria-label="统计视图">
@@ -27,5 +25,6 @@
     <div id="status">本地日志</div>
     <label>外观 <select id="appearance"><option value="system">系统</option><option value="dark">深色</option><option value="light">浅色</option></select></label>
   </footer>
+  <!-- dashboard-scripts -->
 </body>
 </html>

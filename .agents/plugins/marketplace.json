@@ -1,0 +1,20 @@
+{
+  "name": "codex-context-viewer",
+  "interface": {
+    "displayName": "Codex Context Viewer"
+  },
+  "plugins": [
+    {
+      "name": "codex-context-viewer",
+      "source": {
+        "source": "local",
+        "path": "./plugins/codex-context-viewer"
+      },
+      "policy": {
+        "installation": "AVAILABLE",
+        "authentication": "ON_INSTALL"
+      },
+      "category": "Developer Tools"
+    }
+  ]
+}

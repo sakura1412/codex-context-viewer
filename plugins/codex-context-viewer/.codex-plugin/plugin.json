@@ -1,0 +1,16 @@
+{
+  "name": "codex-context-viewer",
+  "version": "2.0.0",
+  "description": "Codex 应用内的会话上下文、额度、Token 历史和费用看板。",
+  "author": {
+    "name": "sakura1412"
+  },
+  "homepage": "https://github.com/sakura1412/codex-context-viewer",
+  "repository": "https://github.com/sakura1412/codex-context-viewer",
+  "mcpServers": "./.mcp.json",
+  "interface": {
+    "displayName": "Codex 用量统计",
+    "shortDescription": "查看上下文、模型额度、Token 历史和 API 费用估算",
+    "category": "Developer Tools"
+  }
+}
